@@ -148,8 +148,6 @@ impl TerminalView {
         let top = line.saturating_sub(tab.emu.term.rows / 2).min(history);
         tab.scroll = history - top;
         tab.scroll_acc = 0.;
-        self.selection = None;
-        self.selecting = false;
         cx.notify();
     }
 

@@ -2,14 +2,13 @@
 //! history, click or drag to jump.
 
 use crate::app::TerminalView;
-use crate::ui::theme::{self, color_of};
+use crate::ui::components::{BAR_WIDTH, offset_for_thumb, scroll_bar, thumb_for_scroll};
 use gpui::*;
 
-const WIDTH: Pixels = px(10.);
 const MIN_THUMB: Pixels = px(24.);
 
 /// Space reserved by the settings scroll container for the overlay thumb.
-pub(crate) const SETTINGS_SCROLLBAR_WIDTH: Pixels = WIDTH;
+pub(crate) const SETTINGS_SCROLLBAR_WIDTH: Pixels = BAR_WIDTH;
 
 /// Thumb (top, height) in a track of `track` px for a view of `rows` lines
 /// starting at buffer line `top`, out of `history + rows` lines.
@@ -28,29 +27,9 @@ fn scroll_for(y: f32, track: f32, rows: usize, history: usize) -> usize {
     history - top.round() as usize
 }
 
-/// Settings scrollbar: the viewport is the track and `max` is the positive
-/// distance between viewport and content. `offset` is negative as the view
-/// moves down, matching `ScrollHandle`.
-fn settings_thumb(track: f32, max: f32, offset: f32, min: f32) -> (f32, f32) {
-    let height = (track * track / (track + max)).max(min).min(track);
-    let progress = if max > 0. {
-        (-offset / max).clamp(0., 1.)
-    } else {
-        0.
-    };
-    ((track - height) * progress, height)
-}
-
-/// Offset that puts the thumb's center under `y` on the settings track.
-fn settings_scroll_for(y: f32, track: f32, max: f32, thumb_height: f32) -> Pixels {
-    let usable = (track - thumb_height).max(1.);
-    let progress = ((y - thumb_height / 2.) / usable).clamp(0., 1.);
-    px(-max * progress)
-}
-
 impl TerminalView {
     /// Track and thumb, only when there is history to scroll through.
-    pub(crate) fn scrollbar(&self) -> Option<Div> {
+    pub(crate) fn scrollbar(&self) -> Option<Stateful<Div>> {
         let term = &self.tabs.get(self.active)?.emu.term;
         let history = term.history_len();
         if history == 0 || term.in_alt_screen() {
@@ -65,25 +44,13 @@ impl TerminalView {
             top,
             f32::from(MIN_THUMB),
         );
-        let active = self.scrollbar_drag;
-        Some(
-            div()
-                .absolute()
-                .top(px(0.))
-                .right(px(0.))
-                .w(WIDTH)
-                .h(track)
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(y))
-                        .left(px(2.))
-                        .w(px(6.))
-                        .h(px(height))
-                        .rounded_full()
-                        .bg(color_of(if active { theme::MUTED } else { theme::BORDER })),
-                ),
-        )
+        Some(scroll_bar(
+            "terminal-scrollbar",
+            track,
+            px(y),
+            px(height),
+            self.scrollbar_drag,
+        ))
     }
 
     /// True when the position (window coordinates) is over the focused pane's
@@ -92,7 +59,7 @@ impl TerminalView {
         let pane = &self.tabs[self.active];
         let right = pane.origin.x + pane.area.width;
         let term = &pane.emu.term;
-        term.history_len() > 0 && !term.in_alt_screen() && position.x >= right - WIDTH
+        term.history_len() > 0 && !term.in_alt_screen() && position.x >= right - BAR_WIDTH
     }
 
     /// Moves the view to where the pointer is along the track.
@@ -105,7 +72,6 @@ impl TerminalView {
         if tab.scroll != scroll {
             tab.scroll = scroll;
             tab.scroll_acc = 0.;
-            self.selection = None;
             cx.notify();
         }
     }
@@ -118,7 +84,7 @@ impl TerminalView {
         if track <= px(0.) || max <= px(0.) {
             return None;
         }
-        let (top, height) = settings_thumb(
+        let (top, height) = thumb_for_scroll(
             f32::from(track),
             f32::from(max),
             f32::from(self.settings_scroll.offset().y),
@@ -130,33 +96,13 @@ impl TerminalView {
     /// Visible settings scrollbar, overlaid on the right edge of the panel.
     pub(crate) fn settings_scrollbar(&self) -> Option<Stateful<Div>> {
         let (track, _, top, height) = self.settings_geometry()?;
-        Some(
-            div()
-                .id("settings-scrollbar")
-                .absolute()
-                .top(px(0.))
-                .right(px(0.))
-                .w(WIDTH)
-                .h(track)
-                .bg(color_of(theme::CHROME))
-                .border_l_1()
-                .border_color(color_of(theme::BORDER))
-                .cursor_pointer()
-                .child(
-                    div()
-                        .absolute()
-                        .top(top)
-                        .left(px(2.))
-                        .w(px(6.))
-                        .h(height)
-                        .rounded_full()
-                        .bg(color_of(if self.settings_scroll_drag {
-                            theme::MUTED
-                        } else {
-                            theme::BORDER
-                        })),
-                ),
-        )
+        Some(scroll_bar(
+            "settings-scrollbar",
+            track,
+            top,
+            height,
+            self.settings_scroll_drag,
+        ))
     }
 
     /// Starts a scrollbar drag; clicking the track jumps to that position too.
@@ -208,8 +154,7 @@ impl TerminalView {
         };
         let y =
             f32::from(pointer_y - self.settings_scroll.bounds().top()).clamp(0., f32::from(track));
-        let offset =
-            settings_scroll_for(y, f32::from(track), f32::from(max), f32::from(thumb_height));
+        let offset = offset_for_thumb(y, f32::from(track), f32::from(max), f32::from(thumb_height));
         if self.settings_scroll.offset().y != offset {
             self.settings_scroll.set_offset(point(px(0.), offset));
             cx.notify();
@@ -234,24 +179,5 @@ mod tests {
     fn scroll_for_maps_track_ends_to_history_ends() {
         assert_eq!(scroll_for(0., 100., 10, 90), 90); // top of track = oldest
         assert_eq!(scroll_for(100., 100., 10, 90), 0); // bottom = present
-    }
-
-    #[::core::prelude::v1::test]
-    fn settings_thumb_tracks_the_scroll_offset() {
-        // 100px viewport, 300px of overflow: thumb is 25px and spans the track.
-        assert_eq!(settings_thumb(100., 300., 0., 10.), (0., 25.));
-        assert_eq!(
-            settings_thumb(100., 300., f32::from(px(-300.)), 10.),
-            (75., 25.)
-        );
-        // A tiny viewport still gets the minimum thumb height.
-        assert_eq!(settings_thumb(100., 10_000., 0., 24.).1, 24.);
-    }
-
-    #[::core::prelude::v1::test]
-    fn settings_scroll_for_maps_track_ends_to_offset_ends() {
-        assert_eq!(settings_scroll_for(0., 100., 300., 25.), px(0.));
-        assert_eq!(settings_scroll_for(50., 100., 300., 25.), px(-150.));
-        assert_eq!(settings_scroll_for(100., 100., 300., 25.), px(-300.));
     }
 }

@@ -15,7 +15,7 @@ struct RunKey {
 /// Length to draw: trailing unstyled spaces should not be laid out or
 /// painted, but the cursor must stay visible even on an empty cell.
 /// History lines are stored without their trailing blanks.
-fn line_len(cells: &[Cell], cursor_col: Option<usize>) -> usize {
+pub(crate) fn line_len(cells: &[Cell], cursor_col: Option<usize>) -> usize {
     let mut len = cells.len();
     while len > 0 {
         let cell = &cells[len - 1];
@@ -33,6 +33,7 @@ pub(crate) fn line_from_cells(
     cells: &[Cell],
     cursor_col: Option<usize>,
     family: &SharedString,
+    line_height: Pixels,
 ) -> Div {
     let len = line_len(cells, cursor_col);
 
@@ -88,7 +89,12 @@ pub(crate) fn line_from_cells(
         text.push(cell.ch);
     }
 
-    div().child(StyledText::new(text).with_runs(runs))
+    // One row, exactly one line tall: never wrapped, even by a wide glyph.
+    div()
+        .h(line_height)
+        .line_height(line_height)
+        .whitespace_nowrap()
+        .child(StyledText::new(text).with_runs(runs))
 }
 
 #[cfg(test)]

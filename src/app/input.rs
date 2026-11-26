@@ -1,8 +1,9 @@
 //! Keyboard and mouse event handling.
 
 use super::keybinds::{Action, Chord};
+use crate::app::TerminalView;
+use crate::app::drag::Item;
 use crate::app::tree::Dir;
-use crate::app::{Selection, TerminalView};
 use gpui::*;
 use std::time::Instant;
 
@@ -14,6 +15,17 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let ks = &ev.keystroke;
+
+        // Escape abandons a drag instead of reaching the program.
+        if ks.key == "escape" && self.cancel_drag(cx) {
+            return;
+        }
+
+        if self.shell_menu.is_some() && ks.key == "escape" {
+            self.shell_menu = None;
+            cx.notify();
+            return;
+        }
 
         // A settings row is waiting for the chord the user just pressed.
         if let Some(index) = self.rebinding {
@@ -89,6 +101,7 @@ impl TerminalView {
                     tab.busy_since = (bytes == b"\r").then(Instant::now);
                 }
             }
+            self.selection = None;
             self.send(&bytes);
         }
     }
@@ -317,12 +330,18 @@ impl TerminalView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Ctrl+Shift+drag moves the pane, from anywhere in it (scrollbar
+        // included); nothing else sees the press.
+        if !self.settings_open && ev.modifiers.control && ev.modifiers.shift {
+            let id = self.tabs[self.active].focus_id();
+            return self.start_drag(Item::Pane(id), ev.position);
+        }
         if !self.settings_open && self.on_scrollbar(ev.position) {
             self.scrollbar_drag = true;
             self.scrollbar_to(ev.position, cx);
             return;
         }
-        if self.settings_open || self.tabs[self.active].scroll > 0 {
+        if self.settings_open {
             return;
         }
         if ev.modifiers.control {
@@ -332,16 +351,14 @@ impl TerminalView {
             }
         }
         let cell = self.cell_at(ev.position);
-        if self.report_mouse(0, cell, true, ev.modifiers.shift) {
+        // Scrolled back, the cells under the pointer are not the program's.
+        if self.tabs[self.active].scroll == 0
+            && self.report_mouse(0, cell, true, ev.modifiers.shift)
+        {
             self.mouse_reported = true;
             return;
         }
-        self.selection = Some(Selection {
-            anchor: cell,
-            cursor: cell,
-        });
-        self.selecting = true;
-        cx.notify();
+        self.start_selection(ev, cx);
     }
 
     pub(crate) fn on_terminal_mouse_move(
@@ -350,6 +367,9 @@ impl TerminalView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.drag.is_some() {
+            return self.drag_move(ev, cx);
+        }
         if self.split_drag.is_some() {
             return self.drag_divider(ev, cx);
         }
@@ -374,21 +394,18 @@ impl TerminalView {
         if !self.selecting || ev.pressed_button != Some(MouseButton::Left) {
             return;
         }
-        let cell = self.cell_at(ev.position);
-        if let Some(selection) = &mut self.selection {
-            if selection.cursor != cell {
-                selection.cursor = cell;
-                cx.notify();
-            }
-        }
+        self.drag_selection(ev.position, cx);
     }
 
     pub(crate) fn on_terminal_mouse_up(
         &mut self,
         ev: &MouseUpEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.drag.is_some() {
+            return self.drop_drag(window, cx);
+        }
         if self.split_drag.take().is_some() {
             return;
         }
@@ -404,14 +421,7 @@ impl TerminalView {
         if !self.selecting {
             return;
         }
-        self.selecting = false;
-        if self
-            .selection
-            .is_some_and(|selection| selection.anchor == selection.cursor)
-        {
-            self.selection = None;
-        }
-        cx.notify();
+        self.finish_selection(cx);
     }
 }
 

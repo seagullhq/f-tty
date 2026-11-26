@@ -59,6 +59,8 @@ not bindable. Mouse actions are fixed.
 | Paste | `Ctrl+Shift+V` / `Shift+Insert` |
 | Find in scrollback | `Ctrl+Shift+F`, `Enter` / `Shift+Enter`, `Esc` |
 | Previous / next prompt | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` |
+| Reorder tabs, or merge one into a split | drag the tab onto the list or a pane edge |
+| Move a pane | `Ctrl+Shift+drag`: pane edge (split), pane middle (swap), tab list (new tab or join one); `Esc` cancels |
 | Open a link | `Ctrl+click` (OSC 8 links and plain `http(s)://` URLs) |
 | Scroll history | mouse wheel, `Shift+PageUp` / `Shift+PageDown` |
 | Back to the present | type a key or scroll to the bottom |

@@ -6,7 +6,7 @@
 //! through [`Combobox::on_key`]: the root view forwards them while open.
 //! Typing and editing are handled by the input itself.
 
-use super::{TextInput, icon};
+use super::{TextInput, icon, offset_for_thumb, scroll_bar, thumb_for_scroll};
 use crate::terminal::DEFAULT_FG;
 use crate::ui::theme::{self, color_of};
 use gpui::*;
@@ -32,6 +32,8 @@ pub(crate) struct Combobox {
     /// Free window space (below, above) the trigger, refreshed on every paint
     /// so the popup can pick a side and a height that fit.
     space: Rc<Cell<(Pixels, Pixels)>>,
+    /// The list scrollbar thumb is being dragged.
+    scroll_drag: Rc<Cell<bool>>,
 }
 
 impl Combobox {
@@ -44,6 +46,7 @@ impl Combobox {
             seen: RefCell::new(String::new()),
             scroll: UniformListScrollHandle::new(),
             space: Rc::new(Cell::new((px(10_000.), px(0.)))),
+            scroll_drag: Rc::new(Cell::new(false)),
         }
     }
 
@@ -256,43 +259,71 @@ impl Combobox {
             let height = (ROW_HEIGHT * names.len() as f32).min(list_max);
             let highlight = self.highlight.get();
             let current = current.to_string();
-            uniform_list("combobox-list", names.len(), move |range, _, _| {
-                range
-                    .map(|row| {
-                        let (index, name) = names[row].clone();
-                        let picked = name.clone();
-                        let on_pick = on_pick.clone();
-                        let mut row_el = div()
-                            .id(("combobox-option", index))
-                            .flex()
-                            .items_center()
-                            .w_full()
-                            .h(ROW_HEIGHT)
-                            .px_2()
-                            .rounded(theme::CHIP_RADIUS)
-                            .truncate()
-                            .font_family(name.clone());
-                        if row == highlight {
-                            row_el = row_el.bg(color_of(theme::SELECTION));
-                        } else {
-                            row_el = row_el.hover(|s| s.bg(color_of(theme::HOVER)));
-                        }
-                        row_el = row_el.cursor_pointer();
-                        if name == current {
-                            row_el = row_el.text_color(color_of(theme::ACCENT));
-                        }
-                        row_el
-                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                cx.stop_propagation();
-                                on_pick(picked.clone(), window, cx);
-                            })
-                            .child(name)
+            let base = self.scroll.0.borrow().base_handle.clone();
+            let drag = self.scroll_drag.clone();
+            let max = base.max_offset().y;
+            let bar = (max > px(0.)).then(|| {
+                let (top, thumb) = thumb_for_scroll(
+                    f32::from(height),
+                    f32::from(max),
+                    f32::from(base.offset().y),
+                    MIN_THUMB,
+                );
+                let (base, drag) = (base.clone(), drag.clone());
+                scroll_bar("combobox-scrollbar", height, px(top), px(thumb), drag.get())
+                    .on_mouse_down(MouseButton::Left, move |ev, _, cx| {
+                        cx.stop_propagation();
+                        drag.set(true);
+                        scroll_to(&base, ev.position.y);
                     })
-                    .collect()
-            })
-            .track_scroll(&self.scroll)
-            .h(height)
-            .into_any_element()
+            });
+            div()
+                .relative()
+                .w_full()
+                .h(height)
+                .child(
+                    uniform_list("combobox-list", names.len(), {
+                        let rows = names.clone();
+                        move |range, _, _| {
+                            range
+                                .map(|row| {
+                                    let (index, name) = rows[row].clone();
+                                    let picked = name.clone();
+                                    let on_pick = on_pick.clone();
+                                    let mut row_el = div()
+                                        .id(("combobox-option", index))
+                                        .flex()
+                                        .items_center()
+                                        .w_full()
+                                        .h(ROW_HEIGHT)
+                                        .px_2()
+                                        .rounded(theme::CHIP_RADIUS)
+                                        .truncate()
+                                        .font_family(name.clone());
+                                    if row == highlight {
+                                        row_el = row_el.bg(color_of(theme::SELECTION));
+                                    } else {
+                                        row_el = row_el.hover(|s| s.bg(color_of(theme::HOVER)));
+                                    }
+                                    row_el = row_el.cursor_pointer();
+                                    if name == current {
+                                        row_el = row_el.text_color(color_of(theme::ACCENT));
+                                    }
+                                    row_el
+                                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                            cx.stop_propagation();
+                                            on_pick(picked.clone(), window, cx);
+                                        })
+                                        .child(name)
+                                })
+                                .collect()
+                        }
+                    })
+                    .track_scroll(&self.scroll)
+                    .size_full(),
+                )
+                .children(bar)
+                .into_any_element()
         };
 
         div()
@@ -307,6 +338,26 @@ impl Combobox {
             .border_1()
             .border_color(color_of(theme::BORDER))
             .bg(color_of(theme::CHROME))
+            .on_mouse_move({
+                let (base, drag) = (
+                    self.scroll.0.borrow().base_handle.clone(),
+                    self.scroll_drag.clone(),
+                );
+                move |ev: &MouseMoveEvent, _, _| {
+                    if !drag.get() {
+                        return;
+                    }
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        scroll_to(&base, ev.position.y);
+                    } else {
+                        drag.set(false);
+                    }
+                }
+            })
+            .on_mouse_up(MouseButton::Left, {
+                let drag = self.scroll_drag.clone();
+                move |_, _, _| drag.set(false)
+            })
             .shadow_md()
             .p_1()
             .gap_1()
@@ -327,4 +378,20 @@ fn filter(items: &[String], query: &str) -> Vec<usize> {
         .collect();
     hits.sort_by_key(|&i| !items[i].to_lowercase().starts_with(&needle));
     hits
+}
+
+/// Thumb height below which the list scrollbar does not shrink.
+const MIN_THUMB: f32 = 24.;
+
+/// Moves the list so the thumb sits under pointer height `y` (window coords).
+fn scroll_to(base: &ScrollHandle, y: Pixels) {
+    let bounds = base.bounds();
+    let track = f32::from(bounds.size.height);
+    let max = f32::from(base.max_offset().y);
+    if max <= 0. || track <= 0. {
+        return;
+    }
+    let thumb = thumb_for_scroll(track, max, f32::from(base.offset().y), MIN_THUMB).1;
+    let offset = offset_for_thumb(f32::from(y - bounds.origin.y), track, max, thumb);
+    base.set_offset(point(px(0.), offset));
 }

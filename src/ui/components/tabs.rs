@@ -1,5 +1,6 @@
 //! Horizontal and vertical tab lists.
 
+use crate::app::drag::Item;
 use crate::app::{TabPosition, TerminalView};
 use crate::terminal::DEFAULT_FG;
 use crate::ui::components::icon;
@@ -92,7 +93,39 @@ impl TerminalView {
                     s.bg(color_of(theme::HOVER))
                 }
             })
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // Stops the window move the top bar would start, and arms a drag.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(tab) = this.tabs.get(i) {
+                        this.start_drag(Item::Tab(tab.id), ev.position);
+                    }
+                }),
+            )
+            // Records where the chip is, for drop targets.
+            .relative()
+            .child({
+                let (chips, id) = (self.tab_chips.clone(), self.tabs[i].id);
+                canvas(
+                    move |b, _, _| {
+                        chips.borrow_mut().push((
+                            id,
+                            (
+                                f32::from(b.origin.x),
+                                f32::from(b.origin.y),
+                                f32::from(b.size.width),
+                                f32::from(b.size.height),
+                            ),
+                        ));
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .size_full()
+            })
             .on_aux_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 if ev.is_middle_click() {
                     this.close_tab(i, window, cx);
@@ -136,6 +169,95 @@ impl TerminalView {
         .when(!compact, |t| t.child(close))
     }
 
+    /// Right-click menu of the new-tab button: one row per shell. It opens on
+    /// the side of the tab list that faces the window's content: above the
+    /// click for a bottom list, below for a top list, beside it for the sides.
+    /// Always kept inside the window.
+    pub(crate) fn shell_menu(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        const WIDTH: Pixels = px(200.);
+        const GAP: Pixels = px(4.);
+        const HEADER: f32 = 22.;
+        const ROW: f32 = 26.;
+        let at = self.shell_menu?;
+        let win = window.bounds().size;
+        let height = px(HEADER + ROW * self.shells.len() as f32 + 6.);
+        let clamp = |v: Pixels, lo: Pixels, hi: Pixels| v.max(lo).min(hi.max(lo));
+        let (left, top) = match self.tabs_position {
+            TabPosition::Top => (
+                clamp(at.x, px(0.), win.width - WIDTH),
+                clamp(at.y + GAP, px(0.), win.height - height),
+            ),
+            TabPosition::Bottom => (
+                clamp(at.x, px(0.), win.width - WIDTH),
+                clamp(at.y - height - GAP, px(0.), win.height - height),
+            ),
+            TabPosition::Left => (
+                clamp(at.x + GAP, px(0.), win.width - WIDTH),
+                clamp(at.y, px(0.), win.height - height),
+            ),
+            TabPosition::Right => (
+                clamp(at.x - WIDTH - GAP, px(0.), win.width - WIDTH),
+                clamp(at.y, px(0.), win.height - height),
+            ),
+        };
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .w(WIDTH)
+            .p(px(3.))
+            .rounded(theme::CONTROL_RADIUS)
+            .bg(color_of(theme::CHROME))
+            .border_1()
+            .border_color(color_of(theme::BORDER))
+            // Clicks inside the menu do not reach the window's click-away.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .px(px(6.))
+                    .py(px(2.))
+                    .text_xs()
+                    .text_color(color_of(theme::MUTED))
+                    .child("New tab with"),
+            );
+        for (i, shell) in self.shells.iter().enumerate() {
+            let current = shell.program == self.shell.program;
+            let picked = shell.clone();
+            list = list.child(
+                div()
+                    .id(("shell-menu", i))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .h(px(26.))
+                    .px(px(6.))
+                    .text_xs()
+                    .rounded(theme::CHIP_RADIUS)
+                    .cursor_pointer()
+                    .bg(color_of(if current {
+                        theme::ACTIVE
+                    } else {
+                        theme::CHROME
+                    }))
+                    .text_color(color_of(DEFAULT_FG))
+                    .hover(|s| s.bg(color_of(theme::HOVER)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_tab_with(&picked, cx);
+                    }))
+                    .child(div().flex_none().child(shell.name.clone()))
+                    .child(
+                        div()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_color(color_of(theme::MUTED))
+                            .child(shell.program.clone()),
+                    ),
+            );
+        }
+        Some(div().absolute().top(top).left(left).child(list))
+    }
+
     pub(crate) fn new_tab_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("new-tab")
@@ -154,6 +276,14 @@ impl TerminalView {
                     .text_color(color_of(DEFAULT_FG))
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.shell_menu = Some(ev.position);
+                    cx.notify();
+                }),
+            )
             .on_click(cx.listener(|this, _, _, cx| this.open_tab(cx)))
             .child(icon("icons/plus.svg", 12., theme::MUTED))
     }

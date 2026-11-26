@@ -45,7 +45,7 @@ impl TerminalView {
     }
 
     /// Smallest width and height a pane may be squeezed to, in pixels.
-    fn min_pane(&self) -> (f32, f32) {
+    pub(crate) fn min_pane(&self) -> (f32, f32) {
         (
             f32::from(self.cell_width) * MIN_COLS,
             f32::from(self.line_height) * MIN_ROWS,

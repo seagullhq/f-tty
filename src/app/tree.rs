@@ -116,13 +116,48 @@ impl Tree {
         }
     }
 
+    /// Same panes in the same places, whatever their sizes.
+    pub(crate) fn same_shape(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Leaf(a), Self::Leaf(b)) => a == b,
+            (
+                Self::Split { axis, kids, .. },
+                Self::Split {
+                    axis: other_axis,
+                    kids: other_kids,
+                    ..
+                },
+            ) => {
+                axis == other_axis
+                    && kids.len() == other_kids.len()
+                    && kids.iter().zip(other_kids).all(|(a, b)| a.same_shape(b))
+            }
+            _ => false,
+        }
+    }
+
     /// Opens `new` next to `target` (right or below it, by `axis`).
     pub(crate) fn split_leaf(&mut self, target: usize, new: usize, axis: Axis) -> bool {
-        match self {
+        let dir = if axis == Axis::Horizontal {
+            Dir::Right
+        } else {
+            Dir::Down
+        };
+        self.insert_beside(target, Self::Leaf(new), dir)
+    }
+
+    /// Puts `sub` on the `dir` side of pane `target`, taking half its share.
+    pub(crate) fn insert_beside(&mut self, target: usize, sub: Self, dir: Dir) -> bool {
+        let (axis, before) = (dir.axis(), dir.sign() < 0.);
+        let found = match self {
             Self::Leaf(id) if *id == target => {
+                let mut kids = vec![Self::Leaf(target), sub];
+                if before {
+                    kids.reverse();
+                }
                 *self = Self::Split {
                     axis,
-                    kids: vec![Self::Leaf(target), Self::Leaf(new)],
+                    kids,
                     weights: vec![0.5, 0.5],
                 };
                 true
@@ -132,19 +167,25 @@ impl Tree {
                 axis: own,
                 kids,
                 weights,
-            } => {
-                if *own == axis {
-                    if let Some(i) = kids.iter().position(|k| *k == Self::Leaf(target)) {
-                        let half = weights[i] / 2.;
-                        weights[i] = half;
-                        weights.insert(i + 1, half);
-                        kids.insert(i + 1, Self::Leaf(new));
-                        return true;
-                    }
+            } => match kids.iter().position(|k| *k == Self::Leaf(target)) {
+                Some(i) if *own == axis => {
+                    let half = weights[i] / 2.;
+                    weights[i] = half;
+                    let at = if before { i } else { i + 1 };
+                    weights.insert(at, half);
+                    kids.insert(at, sub);
+                    true
                 }
-                kids.iter_mut().any(|k| k.split_leaf(target, new, axis))
-            }
+                _ => kids
+                    .iter_mut()
+                    .any(|k| k.insert_beside(target, sub.clone(), dir)),
+            },
+        };
+        if found {
+            // A subtree running the same way merges into its parent.
+            self.tidy();
         }
+        found
     }
 
     /// Removes a pane (never the only one); false if it is not here.

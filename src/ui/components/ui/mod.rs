@@ -7,10 +7,12 @@ use gpui::*;
 
 mod combobox;
 mod kbd;
+mod scrollbar;
 mod text_input;
 
 pub(crate) use combobox::Combobox;
 pub(crate) use kbd::kbd_chord;
+pub(crate) use scrollbar::{BAR_WIDTH, offset_for_thumb, scroll_bar, thumb_for_scroll};
 pub(crate) use text_input::{TextInput, bind_keys as bind_text_input_keys};
 
 /// Monochrome Heroicons icon, tinted with the theme color.

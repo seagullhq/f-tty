@@ -34,7 +34,7 @@ pub(crate) fn pane_elements(
                     Some((cr, cc)) if cr == index => Some(cc),
                     _ => None,
                 };
-                line_from_cells(term.line(index), cursor_col, &view.font)
+                line_from_cells(term.line(index), cursor_col, &view.font, view.line_height)
             })
             .collect();
         // Tags in the corner: what is special about this tab right now.
@@ -74,7 +74,7 @@ pub(crate) fn pane_elements(
                         .bottom(theme::PANE_INSET)
                         .children(lines)
                         .when(focused, |d| {
-                            d.children(view.selection_overlays(term))
+                            d.children(view.selection_overlays(term, top))
                                 .children(view.search_overlays(term, top))
                         }),
                 )

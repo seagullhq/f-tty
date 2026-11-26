@@ -38,8 +38,6 @@ impl TerminalView {
         if scroll != tab.scroll {
             tab.scroll = scroll;
             tab.scroll_acc = 0.;
-            self.selection = None;
-            self.selecting = false;
             cx.notify();
         }
     }

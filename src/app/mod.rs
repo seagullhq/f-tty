@@ -1,5 +1,6 @@
 //! Application state and behavior: tabs, input, selection, layout, settings and startup tuning.
 
+pub(crate) mod drag;
 mod input;
 pub(crate) mod keybinds;
 mod layout;
@@ -72,6 +73,8 @@ impl Default for TabPosition {
 /// One terminal session inside a tab: shell, screen and scroll state.
 pub(crate) struct Pane {
     pub(crate) id: usize,
+    /// Shell tag, for the tab this pane may be dragged into.
+    pub(crate) badge: String,
     pub(crate) pty: Option<Pty>,
     pub(crate) emu: Emulator,
     /// Changes on every grid resize: PTY resizes only start when the drag
@@ -109,6 +112,7 @@ impl Pane {
         };
         Self {
             id,
+            badge: shell.badge(),
             pty,
             emu,
             resize_seq: 0,
@@ -167,19 +171,33 @@ impl DerefMut for Tab {
 
 impl Tab {
     fn terminal(id: usize, shell: &Shell, tint: u32, cwd: Option<&str>) -> Self {
+        Self::around(id, Pane::spawn(id, shell, cwd), tint)
+    }
+
+    /// A tab holding just `pane`.
+    fn around(id: usize, pane: Pane, tint: u32) -> Self {
         Self {
             id,
-            title: format!("Terminal {id}"),
-            badge: shell.badge(),
+            title: pane.emu.term.display_title(id),
+            badge: pane.badge.clone(),
             tint,
             attention: false,
-            panes: vec![Pane::spawn(id, shell, cwd)],
+            tree: Tree::Leaf(pane.id),
+            panes: vec![pane],
             focus: 0,
-            tree: Tree::Leaf(id),
             rect: (0., 0., 1., 1.),
             zoomed: false,
             broadcast: false,
         }
+    }
+
+    /// After panes were rearranged: focus pane `id` and drop modes that no
+    /// longer describe the layout.
+    fn settle(&mut self, id: usize) {
+        self.focus = self.index_of(id).unwrap_or(0);
+        self.zoomed = false;
+        self.broadcast = false;
+        self.title = self.emu.term.display_title(self.id);
     }
 
     pub(crate) fn focus_id(&self) -> usize {
@@ -202,9 +220,9 @@ impl Tab {
         true
     }
 
-    /// Removes pane `i` (never the last one). If it had focus, focus moves
+    /// Takes pane `i` out (never the last one). If it had focus, focus moves
     /// to the previous pane in tree order, else the next.
-    fn remove_pane(&mut self, i: usize) {
+    fn remove_pane(&mut self, i: usize) -> Pane {
         let (id, focused) = (self.panes[i].id, self.focus_id());
         let order = self.tree.leaves();
         let at = order.iter().position(|l| *l == id).unwrap_or(0);
@@ -219,9 +237,10 @@ impl Tab {
             focused
         };
         self.tree.remove_leaf(id);
-        self.panes.remove(i);
+        let pane = self.panes.remove(i);
         self.focus = self.index_of(keep).unwrap_or(0);
         self.zoomed = false;
+        pane
     }
 }
 
@@ -232,7 +251,9 @@ fn prune_exited(tabs: &mut Vec<Tab>) -> bool {
     for tab in tabs.iter_mut() {
         while tab.panes.len() > 1 {
             match tab.panes.iter().position(|p| p.exited) {
-                Some(i) => tab.remove_pane(i),
+                Some(i) => {
+                    tab.remove_pane(i);
+                }
                 None => break,
             }
         }
@@ -241,11 +262,7 @@ fn prune_exited(tabs: &mut Vec<Tab>) -> bool {
     before != tabs.iter().map(|t| t.panes.len()).sum::<usize>()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Selection {
-    pub(crate) anchor: (usize, usize),
-    pub(crate) cursor: (usize, usize),
-}
+pub(crate) use selection::Selection;
 
 pub(crate) struct TerminalView {
     pub(crate) focus: FocusHandle,
@@ -264,10 +281,21 @@ pub(crate) struct TerminalView {
     pub(crate) line_height: Pixels,
     pub(crate) selection: Option<Selection>,
     pub(crate) selecting: bool,
+    /// Pointer position of the selection drag, for scrolling past the edges.
+    pub(crate) drag_pos: gpui::Point<Pixels>,
+    /// Bumped on every selection drag: only the latest auto-scroll task runs.
+    pub(crate) drag_seq: u64,
+    /// A tab or pane being dragged.
+    pub(crate) drag: Option<drag::Drag>,
+    /// Where each tab of the list was last drawn: (tab id, bounds).
+    pub(crate) tab_chips: std::rc::Rc<std::cell::RefCell<Vec<(usize, tree::Rect)>>>,
     /// A divider between panes is being dragged.
     pub(crate) split_drag: Option<panes::SplitDrag>,
     /// Every shell ended: the window closes on the next render.
     pub(crate) quit: bool,
+    /// Shell picker opened by right-clicking the new-tab button: window
+    /// position of the menu.
+    pub(crate) shell_menu: Option<Point<Pixels>>,
     /// Last key typed into a pane: the pump wakes fast right after it.
     pub(crate) last_input: Option<Instant>,
     /// Pump ticks in a row without output.
@@ -359,9 +387,14 @@ impl TerminalView {
             cell_width,
             line_height,
             selection: None,
+            drag_pos: Default::default(),
+            drag_seq: 0,
+            drag: None,
+            tab_chips: Default::default(),
             selecting: false,
             split_drag: None,
             quit: false,
+            shell_menu: None,
             last_input: None,
             pump_quiet: 0,
             pump_backlog: false,
@@ -506,7 +539,7 @@ impl TerminalView {
             } = tab;
             let mut received = false;
             for (j, pane) in panes.iter_mut().enumerate() {
-                let history_before = pane.emu.term.history_len();
+                let history_before = pane.emu.term.evicted + pane.emu.term.history_len() as u64;
                 let mut dsr: Option<Vec<u8>> = None;
                 let mut gone = false;
                 let mut taken = 0usize;
@@ -603,7 +636,11 @@ impl TerminalView {
                         }
                     }
                 }
-                let added = pane.emu.term.history_len() - history_before;
+                // Counts evicted lines too: at the history cap the length stops
+                // growing while lines keep moving.
+                let term = &pane.emu.term;
+                let added = (term.evicted + term.history_len() as u64)
+                    .saturating_sub(history_before) as usize;
                 if pane.scroll > 0 && added > 0 {
                     // The text in view stays put while output arrives.
                     pane.scroll = (pane.scroll + added).min(pane.emu.term.history_len());
@@ -625,6 +662,9 @@ impl TerminalView {
             if received && i == self.active {
                 active_received = true;
             }
+        }
+        if self.drop_stale_selection() {
+            active_received = true;
         }
         self.pump_backlog = backlog_any;
         self.pump_quiet = if any {
@@ -658,14 +698,21 @@ impl TerminalView {
     }
 
     pub(crate) fn open_tab(&mut self, cx: &mut Context<Self>) {
+        let shell = self.shell.clone();
+        self.open_tab_with(&shell, cx);
+    }
+
+    /// Opens a tab running `shell`, in the directory of the current tab.
+    pub(crate) fn open_tab_with(&mut self, shell: &Shell, cx: &mut Context<Self>) {
         let used: Vec<u32> = self.tabs.iter().map(|t| t.tint).collect();
         let cwd = self
             .tabs
             .get(self.active)
             .and_then(|t| t.emu.term.cwd.clone());
+        self.shell_menu = None;
         self.tabs.push(Tab::terminal(
             self.next_id,
-            &self.shell,
+            shell,
             layout::pick_tint(&used),
             cwd.as_deref(),
         ));
@@ -748,6 +795,9 @@ impl TerminalView {
     pub(crate) fn layout_panes(&mut self, window: &Window, cx: &mut Context<Self>) {
         let area = self.terminal_area(window);
         let base = self.content_origin();
+        // GPUI paints each text row snapped to device pixels: rows, highlights
+        // and hit tests must use that same height or they drift apart.
+        self.line_height = window.pixel_snap(window.rem_size() * 0.875 * 1.618_034);
         let (cell, line) = (self.cell_width, self.line_height);
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
@@ -789,6 +839,7 @@ impl TerminalView {
             return;
         }
         self.selection = None;
+        self.selecting = false;
         for (id, seq, target) in resizes {
             cx.spawn(async move |this, cx| {
                 cx.background_executor()

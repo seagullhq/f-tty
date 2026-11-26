@@ -14,6 +14,8 @@ const CONTROL_WIDTH: Pixels = px(300.);
 /// Mouse actions stay fixed: they are not keyboard chords.
 const MOUSE_BINDS: &[(&str, &str)] = &[
     ("Close tab", "Middle-click on tab"),
+    ("Reorder or merge tab", "Drag the tab"),
+    ("Move pane", "Ctrl+Shift+drag"),
     ("Open link", "Ctrl+click"),
     ("Open / close settings", "Gear button"),
 ];

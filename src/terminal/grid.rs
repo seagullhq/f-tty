@@ -20,6 +20,9 @@ pub struct Term {
     /// the whole screen. Read rows with `row`, never by index.
     cells: Vec<Cell>,
     head: usize,
+    /// History lines dropped so far: `evicted + buffer index` names a line
+    /// for as long as it exists.
+    pub evicted: u64,
     /// (row, column)
     pub cursor: (usize, usize),
     pub cursor_visible: bool,
@@ -75,6 +78,7 @@ impl Term {
             rows,
             cells: vec![Cell::default(); cols * rows],
             head: 0,
+            evicted: 0,
             cursor: (0, 0),
             cursor_visible: true,
             scrollback: VecDeque::new(),
@@ -164,6 +168,19 @@ impl Term {
         if self.scrollback.len() > MAX_SCROLLBACK {
             self.scrollback.pop_front();
             self.scrollback_wrapped.pop_front();
+            self.evicted += 1;
+        }
+    }
+
+    /// Whether buffer line `index` continues the previous one (soft wrap).
+    pub fn is_wrapped(&self, index: usize) -> bool {
+        match self.scrollback_wrapped.get(index) {
+            Some(&wrapped) => wrapped,
+            None => self
+                .wrapped
+                .get(index - self.scrollback.len())
+                .copied()
+                .unwrap_or(false),
         }
     }
 
@@ -585,6 +602,10 @@ impl Term {
         for i in start..end {
             let at = self.flat(i);
             self.cells[at] = Cell::default();
+        }
+        // A row erased from its first column on no longer continues the one above.
+        for r in start.div_ceil(self.cols)..end / self.cols {
+            self.wrapped[r] = false;
         }
     }
 

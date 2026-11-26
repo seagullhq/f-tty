@@ -1,7 +1,7 @@
 //! Root view: composition of the main window and its resize zones.
 
 mod settings;
-mod terminal;
+pub(crate) mod terminal;
 
 use crate::app::{TabPosition, TerminalView};
 use crate::ui::components::content_card;
@@ -125,6 +125,10 @@ impl Render for TerminalView {
             return div();
         }
         self.layout_panes(window, cx);
+        // Built from the last frame's tab positions, which are then collected
+        // again as the list is drawn.
+        let drag_overlay = self.drag_overlay();
+        self.tab_chips.borrow_mut().clear();
 
         let card = if self.settings_open {
             content_card(self.settings(cx), true)
@@ -196,11 +200,20 @@ impl Render for TerminalView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
+                    if this.shell_menu.take().is_some() {
+                        cx.notify();
+                    }
                     if this.font_picker.is_open() {
                         this.font_picker.close();
                         window.focus(&this.focus, cx);
                         cx.notify();
                     }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.cancel_drag(cx);
                 }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
@@ -228,6 +241,17 @@ impl Render for TerminalView {
                     }
                 }),
             )
+            // Terminal drags are followed from the root, so they continue over
+            // the bar and tabs and still end when released outside.
+            .on_mouse_move(cx.listener(TerminalView::on_terminal_mouse_move))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(TerminalView::on_terminal_mouse_up),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(TerminalView::on_terminal_mouse_up),
+            )
             .relative()
             .size_full()
             .flex()
@@ -239,7 +263,9 @@ impl Render for TerminalView {
             .whitespace_nowrap()
             .overflow_hidden()
             .child(self.chrome(window, cx))
-            .child(body);
+            .child(body)
+            .children(self.shell_menu(window, cx))
+            .children(drag_overlay);
 
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let root = root.child(self.resize_zones());
