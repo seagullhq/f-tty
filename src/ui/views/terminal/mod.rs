@@ -4,7 +4,7 @@
 
 use crate::app::TerminalView;
 use crate::terminal::DEFAULT_BG;
-use crate::ui::theme::color_of;
+use crate::ui::theme;
 use gpui::*;
 
 mod divider;
@@ -25,8 +25,8 @@ pub(crate) fn terminal_screen(view: &TerminalView, cx: &mut Context<TerminalView
         .w_full()
         .min_w(px(0.))
         .min_h(px(0.))
-        .bg(color_of(DEFAULT_BG))
+        .bg(theme::fill(DEFAULT_BG))
         .font_family(view.font.clone())
-        .text_sm()
+        .text_size(px(view.text_size))
         .children(children)
 }

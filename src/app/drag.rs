@@ -584,7 +584,7 @@ impl TerminalView {
                         .rounded(theme::CHIP_RADIUS)
                         .border_1()
                         .border_color(color_of(theme::BORDER))
-                        .bg(color_of(theme::ACTIVE))
+                        .bg(gpui::rgb(theme::ACTIVE))
                         .text_xs()
                         .text_color(color_of(crate::terminal::DEFAULT_FG))
                         .child(title),

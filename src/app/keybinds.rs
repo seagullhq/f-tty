@@ -151,6 +151,7 @@ pub(crate) enum Action {
     PrevPrompt,
     ScrollUp,
     ScrollDown,
+    CopyOutput,
 }
 
 impl Action {
@@ -178,6 +179,7 @@ impl Action {
             Self::PrevPrompt => "prev_prompt",
             Self::ScrollUp => "scroll_up",
             Self::ScrollDown => "scroll_down",
+            Self::CopyOutput => "copy_output",
         }
     }
 }
@@ -226,6 +228,11 @@ impl Default for KeyBinds {
             ("Previous prompt", Action::PrevPrompt, "ctrl+shift+pagedown"),
             ("Scroll back", Action::ScrollUp, "shift+pageup"),
             ("Scroll forward", Action::ScrollDown, "shift+pagedown"),
+            (
+                "Copy last command output",
+                Action::CopyOutput,
+                "ctrl+shift+o",
+            ),
         ];
         Self {
             entries: bindings

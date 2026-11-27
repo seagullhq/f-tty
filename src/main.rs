@@ -28,6 +28,7 @@ pub(crate) const MIN_WINDOW_SIZE: Size<Pixels> = size(px(320.), px(200.));
 fn main() {
     app::startup::restrict_vulkan_drivers();
     app::startup::limit_allocator_arenas();
+    app::explorer::register();
     gpui_platform::application()
         .with_assets(ui::assets::Assets)
         .run(|cx: &mut App| {

@@ -16,8 +16,19 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "f38d614b
 portable-pty = "0.9"
 vte = "0.13"
 
-[target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = "0.13"
 
 [profile.release]
 opt-level = "s"

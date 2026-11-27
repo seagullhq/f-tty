@@ -157,7 +157,7 @@ impl Combobox {
             .rounded(theme::CONTROL_RADIUS)
             .border_1()
             .border_color(color_of(theme::BORDER))
-            .bg(color_of(theme::CHROME))
+            .bg(theme::fill(theme::CHROME))
             .text_color(color_of(DEFAULT_FG))
             .cursor_pointer()
             .hover(|s| s.bg(color_of(theme::HOVER)))
@@ -337,7 +337,7 @@ impl Combobox {
             .rounded(theme::SURFACE_RADIUS)
             .border_1()
             .border_color(color_of(theme::BORDER))
-            .bg(color_of(theme::CHROME))
+            .bg(theme::color_of(theme::CHROME))
             .on_mouse_move({
                 let (base, drag) = (
                     self.scroll.0.borrow().base_handle.clone(),

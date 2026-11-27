@@ -5,7 +5,7 @@ pub(crate) mod terminal;
 
 use crate::app::{TabPosition, TerminalView};
 use crate::ui::components::content_card;
-use crate::ui::theme::{self, color_of};
+use crate::ui::theme;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
@@ -124,6 +124,14 @@ impl Render for TerminalView {
             window.remove_window();
             return div();
         }
+        // The compositor blurs a rectangle unless told the corners are round.
+        // GPUI ignores the call when nothing changed.
+        let radius = if window.is_maximized() || window.is_fullscreen() {
+            px(0.)
+        } else {
+            theme::WINDOW_RADIUS
+        };
+        window.set_client_corner_radii(Corners::all(radius));
         self.layout_panes(window, cx);
         // Built from the last frame's tab positions, which are then collected
         // again as the list is drawn.
@@ -241,6 +249,23 @@ impl Render for TerminalView {
                     }
                 }),
             )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
+                if !this.opacity_drag {
+                    return;
+                }
+                if ev.pressed_button != Some(MouseButton::Left) {
+                    return this.end_opacity_drag();
+                }
+                this.drag_opacity(ev.position.x, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.end_opacity_drag()),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.end_opacity_drag()),
+            )
             // Terminal drags are followed from the root, so they continue over
             // the bar and tabs and still end when released outside.
             .on_mouse_move(cx.listener(TerminalView::on_terminal_mouse_move))
@@ -259,7 +284,7 @@ impl Render for TerminalView {
             .when(!window.is_maximized() && !window.is_fullscreen(), |d| {
                 d.rounded(theme::WINDOW_RADIUS)
             })
-            .bg(color_of(theme::CHROME))
+            .bg(theme::window_bg())
             .whitespace_nowrap()
             .overflow_hidden()
             .child(self.chrome(window, cx))

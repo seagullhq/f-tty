@@ -59,6 +59,7 @@ not bindable. Mouse actions are fixed.
 | Paste | `Ctrl+Shift+V` / `Shift+Insert` |
 | Find in scrollback | `Ctrl+Shift+F`, `Enter` / `Shift+Enter`, `Esc` |
 | Previous / next prompt | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` |
+| Copy last command output | `Ctrl+Shift+O` |
 | Reorder tabs, or merge one into a split | drag the tab onto the list or a pane edge |
 | Move a pane | `Ctrl+Shift+drag`: pane edge (split), pane middle (swap), tab list (new tab or join one); `Esc` cancels |
 | Open a link | `Ctrl+click` (OSC 8 links and plain `http(s)://` URLs) |
@@ -75,10 +76,12 @@ send on their own. Add the matching snippet to your shell config:
 # bash (~/.bashrc)
 PS1='\[\e]133;A\a\]'"$PS1"
 PROMPT_COMMAND='printf "\e]133;D\a"'"${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+trap 'printf "\e]133;C\a"' DEBUG   # output start, for copying the last output
 
 # zsh (~/.zshrc)
 _ftty_d() { print -Pn '\e]133;D\a' }
-autoload -Uz add-zsh-hook && add-zsh-hook precmd _ftty_d
+_ftty_c() { print -n '\e]133;C\a' }
+autoload -Uz add-zsh-hook && add-zsh-hook precmd _ftty_d && add-zsh-hook preexec _ftty_c
 PS1=$'%{\e]133;A\a%}'$PS1
 ```
 

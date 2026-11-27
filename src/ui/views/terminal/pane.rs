@@ -52,7 +52,7 @@ pub(crate) fn pane_elements(
                 .w(pane.area.width)
                 .h(pane.area.height)
                 .overflow_hidden()
-                .bg(color_of(DEFAULT_BG))
+                .bg(theme::fill(DEFAULT_BG))
                 .cursor_text()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -85,7 +85,7 @@ pub(crate) fn pane_elements(
                         div()
                             .absolute()
                             .size_full()
-                            .bg(color_of(DEFAULT_BG).opacity(0.4)),
+                            .bg(theme::surface(DEFAULT_BG).opacity(0.4)),
                     )
                 })
                 .when(focused && !tags.is_empty(), |d| {
@@ -96,7 +96,7 @@ pub(crate) fn pane_elements(
                             .left(px(6.))
                             .px(px(6.))
                             .rounded(theme::CONTROL_RADIUS)
-                            .bg(color_of(theme::BADGE_BG))
+                            .bg(theme::surface(theme::BADGE_BG))
                             .text_xs()
                             .text_color(color_of(theme::MUTED))
                             .child(tags.join(" · ")),

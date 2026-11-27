@@ -29,6 +29,9 @@ impl Pty {
         if cmd.get_env("TERM").is_none() {
             cmd.env("TERM", "xterm-256color");
         }
+        // Tools that detect the terminal (de facto convention, no standard).
+        cmd.env("TERM_PROGRAM", "ftty");
+        cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
 
         // A new pane or tab starts where the previous one was, when that
         // directory exists here (a path reported over SSH usually does not).

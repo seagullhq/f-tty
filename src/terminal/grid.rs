@@ -58,6 +58,11 @@ pub struct Term {
     pub bell: bool,
     /// A command finished (OSC 133;D) since the flag was last taken.
     pub done: bool,
+    /// Absolute line (`evicted` + buffer index) where the running command's
+    /// output starts (OSC 133;C).
+    pub output_from: Option<u64>,
+    /// Absolute lines `[from, to)` of the last finished command's output.
+    pub last_output: Option<(u64, u64)>,
     /// Text a program asked to copy with OSC 52, not yet put on the clipboard.
     pub clipboard: Option<String>,
     /// Text of an OSC 9 notification not yet shown.
@@ -99,6 +104,8 @@ impl Term {
             mouse_sgr: false,
             bell: false,
             done: false,
+            output_from: None,
+            last_output: None,
             clipboard: None,
             notice: None,
             links: Vec::new(),
@@ -157,6 +164,12 @@ impl Term {
 
     pub fn history_len(&self) -> usize {
         self.scrollback.len()
+    }
+
+    /// Absolute number of a screen row: `evicted` + buffer index, stable
+    /// while the text scrolls.
+    pub fn absolute_line(&self, row: usize) -> u64 {
+        self.evicted + (self.history_len() + row) as u64
     }
 
     /// Appends a line to the history, dropping trailing blank cells: most

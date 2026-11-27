@@ -103,7 +103,20 @@ impl Perform for Term {
             b"9" => self.notice = Some(String::from_utf8_lossy(value).into_owned()),
             b"133" => match value.first() {
                 Some(b'A') => self.mark_next = true,
-                Some(b'D') => self.done = true,
+                // Output starts on the cursor line; the alt screen has no
+                // scrollback to copy from, so it is skipped.
+                Some(b'C') if !self.in_alt_screen() => {
+                    self.output_from = Some(self.absolute_line(self.cursor.0));
+                }
+                Some(b'D') => {
+                    self.done = true;
+                    let to = self.absolute_line(self.cursor.0);
+                    if let Some(from) = self.output_from.take() {
+                        if !self.in_alt_screen() {
+                            self.last_output = Some((from, to));
+                        }
+                    }
+                }
                 _ => {}
             },
             // OSC 52 ; targets ; base64 — write only. Reading the clipboard

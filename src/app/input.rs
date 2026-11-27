@@ -164,6 +164,7 @@ impl TerminalView {
             Action::PrevPrompt => self.jump_prompt(false, cx),
             Action::ScrollUp => self.scroll_page(true, cx),
             Action::ScrollDown => self.scroll_page(false, cx),
+            Action::CopyOutput => self.copy_last_output(cx),
         }
     }
 

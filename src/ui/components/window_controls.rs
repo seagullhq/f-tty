@@ -78,7 +78,8 @@ fn window_control(
 
 /// Caption buttons: round on Linux, full height on Windows.
 pub(crate) fn window_controls(window: &Window) -> impl IntoElement {
-    let icon_size = if cfg!(windows) { 12. } else { 11. };
+    // Even size: centers on whole pixels in the button, so strokes stay crisp.
+    let icon_size = 12.;
     let (maximize_id, maximize_icon) = if window.is_maximized() {
         ("restore", "icons/square-2-stack.svg")
     } else {

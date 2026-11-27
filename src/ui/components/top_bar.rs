@@ -97,7 +97,11 @@ impl TerminalView {
             .w(theme::CONTROL_SIZE)
             .h(theme::CONTROL_SIZE)
             .rounded(theme::CONTROL_RADIUS)
-            .bg(color_of(if active { theme::ACTIVE } else { theme::CHROME }))
+            .bg(theme::fill(if active {
+                theme::ACTIVE
+            } else {
+                theme::CHROME
+            }))
             .cursor_pointer()
             .hover(|s| s.bg(color_of(theme::HOVER)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

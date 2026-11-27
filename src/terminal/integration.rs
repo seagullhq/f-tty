@@ -10,7 +10,16 @@ __ftty_prompt() {
   [[ $PWD == *[[:cntrl:]]* ]] || printf '\e]7;file://%s%s\a' "$HOSTNAME" "${PWD//\%/%25}"
   case $PS1 in *133\;A*) ;; *) PS1='\[\e]133;A\a\]'$PS1 ;; esac
 }
-PROMPT_COMMAND="__ftty_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+# DEBUG fires before each command; __ftty_armed is set after the prompt
+# hooks run, so only the user's typed command marks output start (C).
+__ftty_armed=
+__ftty_preexec() {
+  [[ -n $__ftty_armed ]] || return
+  __ftty_armed=
+  printf '\e]133;C\a'
+}
+trap '__ftty_preexec' DEBUG
+PROMPT_COMMAND="__ftty_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND};__ftty_armed=1"
 "#;
 
 // zsh reads $ZDOTDIR/.zshenv first: restore the user's ZDOTDIR, source their
@@ -24,7 +33,9 @@ _ftty_prompt() {
   [[ $PWD == *[[:cntrl:]]* ]] || printf '\e]7;file://%s%s\a' "$HOST" "${PWD//\%/%25}"
   [[ $PS1 == *'133;A'* ]] || PS1=$'%{\e]133;A\a%}'$PS1
 }
+_ftty_preexec() { print -n '\e]133;C\a' }
 add-zsh-hook precmd _ftty_prompt
+add-zsh-hook preexec _ftty_preexec
 "#;
 
 #[cfg(unix)]

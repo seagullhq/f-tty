@@ -196,7 +196,7 @@ impl TerminalView {
             .pl(px(8.))
             .pr(px(4.))
             .rounded(theme::CONTROL_RADIUS)
-            .bg(color_of(theme::CHROME))
+            .bg(theme::color_of(theme::CHROME))
             .border_1()
             .border_color(color_of(theme::BORDER))
             // Clicks on the bar belong to the bar, not to the pane below.

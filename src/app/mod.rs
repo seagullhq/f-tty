@@ -1,6 +1,7 @@
 //! Application state and behavior: tabs, input, selection, layout, settings and startup tuning.
 
 pub(crate) mod drag;
+pub(crate) mod explorer;
 mod input;
 pub(crate) mod keybinds;
 mod layout;
@@ -13,13 +14,14 @@ mod search;
 mod selection;
 mod settings;
 mod tree;
+mod window_alpha;
 pub(crate) use settings::config_dir;
 pub(crate) mod startup;
 
 use crate::terminal::Emulator;
 use crate::terminal::pty::Pty;
 use crate::terminal::shells::{self, Shell};
-use crate::ui::components::Combobox;
+use crate::ui::components::{Combobox, fraction_at};
 use crate::ui::theme;
 use crate::{COLS, ROWS};
 use gpui::*;
@@ -272,6 +274,15 @@ pub(crate) struct TerminalView {
     pub(crate) tabs_position: TabPosition,
     /// Width of the side tab list, changed by dragging its inner edge.
     pub(crate) strip_width: Pixels,
+    /// Surface opacity (0.3..=1.0) and blur, from the settings.
+    pub(crate) transparency: bool,
+    /// Terminal text size in pixels; line height and cell width follow it.
+    pub(crate) text_size: f32,
+    pub(crate) opacity: f32,
+    pub(crate) blur: bool,
+    /// Opacity slider drag in progress, and where its track was painted.
+    pub(crate) opacity_drag: bool,
+    pub(crate) opacity_track: Rc<Cell<Bounds<Pixels>>>,
     /// Pointer x and strip width when a drag of the edge started.
     pub(crate) strip_drag: Option<(Pixels, Pixels)>,
     pub(crate) shells: Vec<Shell>,
@@ -324,6 +335,29 @@ pub(crate) struct TerminalView {
     pub(crate) settings_scroll_drag: bool,
 }
 
+/// Lowest opacity the slider and the settings file allow.
+pub(crate) const MIN_OPACITY: f32 = 0.3;
+
+/// Applies the opacity to the whole window when the platform allows it, and
+/// otherwise to the translucent surfaces only (native Wayland). Surfaces are
+/// opaque when the window itself fades, so the two never stack.
+fn apply_look(window: &mut Window, transparency: bool, opacity: f32, blur: bool) {
+    let opacity = if transparency { opacity } else { 1. };
+    let whole = window_alpha::apply(window, opacity);
+    theme::set_surface_alpha(if whole { 1. } else { opacity });
+    window.set_background_appearance(window_look(opacity, blur));
+}
+
+/// Window background for the surface opacity: translucent windows show what
+/// is behind them, and blur asks the system to frost it where it can.
+fn window_look(opacity: f32, blur: bool) -> WindowBackgroundAppearance {
+    if opacity < 1. && blur {
+        WindowBackgroundAppearance::Blurred
+    } else {
+        WindowBackgroundAppearance::Transparent
+    }
+}
+
 impl TerminalView {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
@@ -360,20 +394,26 @@ impl TerminalView {
         })
         .detach();
 
+        apply_look(window, saved.transparency, saved.opacity, saved.blur);
         let fonts = window.text_system().all_font_names();
         let font_family = if saved.font.is_empty() || !fonts.contains(&saved.font) {
             crate::FONT.to_string()
         } else {
             saved.font.clone()
         };
-        let font_size = window.rem_size() * 0.875;
+        let font_size = px(saved.text_size);
         let cell_width = Self::measure_cell_width(font(font_family.clone()), font_size, window);
         // TextStyle::default() uses phi() = 1.618034.
         let line_height = font_size * 1.618034;
 
         Self {
             focus,
-            tabs: vec![Tab::terminal(1, &shell, layout::pick_tint(&[]), None)],
+            tabs: vec![Tab::terminal(
+                1,
+                &shell,
+                layout::pick_tint(&[]),
+                explorer::startup_dir().as_deref(),
+            )],
             active: 0,
             next_id: 2,
             tabs_position: saved.tabs_position,
@@ -381,6 +421,12 @@ impl TerminalView {
                 .max(crate::ui::theme::STRIP_MIN)
                 .min(crate::ui::theme::STRIP_MAX),
             strip_drag: None,
+            transparency: saved.transparency,
+            text_size: saved.text_size,
+            opacity: saved.opacity,
+            blur: saved.blur,
+            opacity_drag: false,
+            opacity_track: Default::default(),
             shells,
             shell,
             settings_open: false,
@@ -437,6 +483,10 @@ impl TerminalView {
             shell: self.shell.program.clone(),
             font: self.font.to_string(),
             strip: self.strip_width.into(),
+            transparency: self.transparency,
+            text_size: self.text_size,
+            opacity: self.opacity,
+            blur: self.blur,
             keybinds: self.keybinds.clone(),
         });
     }
@@ -468,11 +518,50 @@ impl TerminalView {
             return;
         }
         self.font = family.clone().into();
-        let font_size = window.rem_size() * 0.875;
+        let font_size = px(self.text_size);
         self.cell_width = Self::measure_cell_width(font(family), font_size, window);
         self.selection = None;
         self.save_settings();
         cx.notify();
+    }
+
+    /// Changes the terminal text size; the cell width is re-measured and the
+    /// line height follows on the next layout.
+    pub(crate) fn set_text_size(&mut self, size: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let size = size.clamp(9., 24.);
+        if size == self.text_size {
+            return;
+        }
+        self.text_size = size;
+        let font_size = px(size);
+        self.cell_width = Self::measure_cell_width(font(self.font.to_string()), font_size, window);
+        self.selection = None;
+        self.save_settings();
+        cx.notify();
+    }
+
+    /// Applies the current transparency choices to the window. Not saved: the
+    /// caller saves once the change is final.
+    pub(crate) fn refresh_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        apply_look(window, self.transparency, self.opacity, self.blur);
+        cx.notify();
+    }
+
+    /// Moves the opacity slider to the pointer, in steps of 1%.
+    pub(crate) fn drag_opacity(&mut self, x: Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        let fraction = fraction_at(x, self.opacity_track.get());
+        let opacity = ((MIN_OPACITY + fraction * (1. - MIN_OPACITY)) * 100.).round() / 100.;
+        if opacity != self.opacity {
+            self.opacity = opacity;
+            self.refresh_look(window, cx);
+        }
+    }
+
+    /// Ends a slider drag and saves the value it reached.
+    pub(crate) fn end_opacity_drag(&mut self) {
+        if std::mem::take(&mut self.opacity_drag) {
+            self.save_settings();
+        }
     }
 
     /// Changes the tab list side. The window keeps its size: the terminal
@@ -731,6 +820,7 @@ impl TerminalView {
         self.selecting = false;
         self.rebinding = None;
         self.settings_scroll_drag = false;
+        self.end_opacity_drag();
         cx.notify();
     }
 
@@ -797,7 +887,7 @@ impl TerminalView {
         let base = self.content_origin();
         // GPUI paints each text row snapped to device pixels: rows, highlights
         // and hit tests must use that same height or they drift apart.
-        self.line_height = window.pixel_snap(window.rem_size() * 0.875 * 1.618_034);
+        self.line_height = window.pixel_snap(px(self.text_size) * 1.618_034);
         let (cell, line) = (self.cell_width, self.line_height);
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;

@@ -1,9 +1,9 @@
 //! Settings panel: font family, tab position, default shell and keyboard shortcuts.
 
 use crate::app::scrollbar::SETTINGS_SCROLLBAR_WIDTH;
-use crate::app::{TabPosition, TerminalView};
+use crate::app::{MIN_OPACITY, TabPosition, TerminalView};
 use crate::terminal::DEFAULT_FG;
-use crate::ui::components::kbd_chord;
+use crate::ui::components::{kbd_chord, slider, toggle};
 use crate::ui::theme::{self, color_of};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -36,7 +36,7 @@ fn keybind_row(
         .gap_3()
         .h(px(34.))
         .px(px(10.))
-        .bg(color_of(if capturing {
+        .bg(theme::fill(if capturing {
             theme::ACTIVE
         } else {
             theme::CHROME
@@ -190,6 +190,46 @@ impl TerminalView {
             font_control,
         ));
 
+        // Stepper: whole pixels, clamped in set_text_size.
+        let size = self.text_size;
+        let step = |id: &'static str, label: &'static str, delta: f32| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(30.))
+                .h(px(30.))
+                .rounded(theme::CONTROL_RADIUS)
+                .bg(theme::fill(theme::CHROME))
+                .text_color(color_of(DEFAULT_FG))
+                .cursor_pointer()
+                .hover(|s| s.bg(color_of(theme::HOVER)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.set_text_size(this.text_size + delta, window, cx);
+                }))
+                .child(label)
+        };
+        let stepper = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(step("settings-text-smaller", "−", -1.))
+            .child(
+                div()
+                    .min_w(px(56.))
+                    .flex()
+                    .justify_center()
+                    .text_color(color_of(DEFAULT_FG))
+                    .child(format!("{} px", size.round() as i32)),
+            )
+            .child(step("settings-text-larger", "+", 1.));
+        view = view.child(setting_row(
+            "Text size",
+            "Size of the terminal text. Line height follows it.",
+            stepper,
+        ));
+
         let mut positions = div().flex().flex_wrap().gap_1();
         for (i, position) in TabPosition::ALL.into_iter().enumerate() {
             let current = position == self.tabs_position;
@@ -202,7 +242,7 @@ impl TerminalView {
                     .h(px(30.))
                     .px(px(10.))
                     .rounded(theme::CONTROL_RADIUS)
-                    .bg(color_of(if current {
+                    .bg(theme::fill(if current {
                         theme::ACTIVE
                     } else {
                         theme::CHROME
@@ -222,6 +262,73 @@ impl TerminalView {
             "Where the tab list sits.",
             positions,
         ));
+
+        let enabled = self.transparency;
+        view = view.child(setting_row(
+            "Transparency",
+            "Let the desktop show through the window. Text stays opaque.",
+            div().flex().child(
+                toggle("settings-transparency", enabled).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        this.transparency = !this.transparency;
+                        this.refresh_look(window, cx);
+                        this.save_settings();
+                    },
+                )),
+            ),
+        ));
+
+        let fraction = (self.opacity - MIN_OPACITY) / (1. - MIN_OPACITY);
+        let mut opacity = slider("settings-opacity", fraction, self.opacity_track.clone());
+        if enabled {
+            opacity = opacity.cursor_pointer().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    this.opacity_drag = true;
+                    this.drag_opacity(ev.position.x, window, cx);
+                }),
+            );
+        }
+        // Dependent rows stay visible, dimmed and inert, while the switch is off.
+        view = view.child(
+            setting_row(
+                "Opacity",
+                "Lower values show more of what is behind.",
+                div().flex().items_center().gap_3().child(opacity).child(
+                    div()
+                        .flex_none()
+                        .w(px(36.))
+                        .text_color(color_of(DEFAULT_FG))
+                        .child(format!("{}%", (self.opacity * 100.).round() as i32)),
+                ),
+            )
+            // Same section as the switch above: no divider of its own.
+            .border_t_0()
+            .pt_0()
+            .when(!enabled, |row| row.opacity(0.4)),
+        );
+
+        let mut blur = toggle("settings-blur", self.blur);
+        if enabled {
+            blur = blur.on_click(cx.listener(|this, _, window, cx| {
+                this.blur = !this.blur;
+                this.refresh_look(window, cx);
+                this.save_settings();
+            }));
+        } else {
+            blur = blur.cursor_default();
+        }
+        view = view.child(
+            setting_row(
+                "Blur",
+                "Frosts what is behind the window, where the system supports it.",
+                div().flex().child(blur),
+            )
+            // Same section as the switch above: no divider of its own.
+            .border_t_0()
+            .pt_0()
+            .when(!enabled, |row| row.opacity(0.4)),
+        );
 
         // Radio group: all shells visible, one selected, applied immediately.
         let mut shells = div()
@@ -264,7 +371,7 @@ impl TerminalView {
                     .when(i > 0, |d| {
                         d.border_t_1().border_color(color_of(theme::BORDER))
                     })
-                    .bg(color_of(if current {
+                    .bg(theme::fill(if current {
                         theme::ACTIVE
                     } else {
                         theme::CHROME

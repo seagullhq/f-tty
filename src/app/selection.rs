@@ -229,6 +229,30 @@ impl TerminalView {
             _ => {}
         }
     }
+
+    /// Copies the output of the last command finished (OSC 133 C / D).
+    pub(crate) fn copy_last_output(&self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        if let Some(text) = last_output(&tab.emu.term) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+}
+
+/// Text between the output start and end marks of the last command. Lines
+/// that scrolled out of the history are skipped.
+fn last_output(term: &Term) -> Option<String> {
+    let (from, to) = term.last_output?;
+    let oldest = term.evicted;
+    let newest = term.absolute_line(term.rows - 1) + 1;
+    let (from, to) = (from.max(oldest), to.min(newest));
+    if from >= to {
+        return None;
+    }
+    let text = selection_text(term, ((from, 0), (to - 1, term.cols)));
+    (!text.is_empty()).then_some(text)
 }
 
 /// What a selection covers, or `None` when it covers nothing.
@@ -364,6 +388,16 @@ fn selection_text(term: &Term, (start, end): Span) -> String {
 mod tests {
     use super::*;
     use crate::terminal::{Emulator, MAX_SCROLLBACK};
+
+    #[::core::prelude::v1::test]
+    fn last_output_is_the_text_between_c_and_d() {
+        let mut emu = Emulator::new(20, 5);
+        emu.feed(b"$ ls\r\n\x1b]133;C\x07a\r\nb\r\n\x1b]133;D\x07$ ");
+        assert_eq!(last_output(&emu.term).as_deref(), Some("a\nb"));
+        // A command with no output copies nothing.
+        emu.feed(b"\x1b]133;C\x07\x1b]133;D\x07");
+        assert_eq!(last_output(&emu.term), None);
+    }
 
     #[::core::prelude::v1::test]
     fn scroll_offset_clamps_and_accumulates() {

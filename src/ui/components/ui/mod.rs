@@ -1,6 +1,5 @@
 //! Primitive building blocks: icon, card, text input and combobox.
 
-use crate::terminal::DEFAULT_BG;
 use crate::ui::theme::{self, color_of};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -8,12 +7,16 @@ use gpui::*;
 mod combobox;
 mod kbd;
 mod scrollbar;
+mod slider;
 mod text_input;
+mod toggle;
 
 pub(crate) use combobox::Combobox;
 pub(crate) use kbd::kbd_chord;
 pub(crate) use scrollbar::{BAR_WIDTH, offset_for_thumb, scroll_bar, thumb_for_scroll};
+pub(crate) use slider::{fraction_at, slider};
 pub(crate) use text_input::{TextInput, bind_keys as bind_text_input_keys};
+pub(crate) use toggle::toggle;
 
 /// Monochrome Heroicons icon, tinted with the theme color.
 pub(crate) fn icon(path: &'static str, size: f32, color: u32) -> Svg {
@@ -40,9 +43,9 @@ pub(crate) fn content_card(content: impl IntoElement, padded: bool) -> Div {
                 .pt(theme::CONTENT_TOP)
                 .pb(theme::CONTENT_PADDING)
         })
-        .bg(color_of(DEFAULT_BG))
+        .bg(theme::card_bg())
         .border_1()
-        .border_color(color_of(theme::BORDER))
+        .border_color(theme::fill(theme::BORDER))
         .rounded(theme::SURFACE_RADIUS)
         .child(content)
 }

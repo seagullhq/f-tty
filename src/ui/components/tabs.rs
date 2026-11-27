@@ -25,7 +25,7 @@ impl TerminalView {
             .min_w(px(22.))
             .px(px(3.))
             .rounded(theme::CHIP_RADIUS)
-            .bg(color_of(theme::BADGE_BG))
+            .bg(theme::surface(theme::BADGE_BG))
             .text_color(color_of(tint))
             .text_size(px(10.))
             .child(self.tabs[i].badge.clone())
@@ -84,7 +84,7 @@ impl TerminalView {
             .bg(if active {
                 color_of(theme::ACTIVE)
             } else {
-                color_of(theme::CHROME)
+                theme::fill(theme::CHROME)
             })
             .hover(move |s| {
                 if active {
@@ -206,7 +206,7 @@ impl TerminalView {
             .w(WIDTH)
             .p(px(3.))
             .rounded(theme::CONTROL_RADIUS)
-            .bg(color_of(theme::CHROME))
+            .bg(theme::color_of(theme::CHROME))
             .border_1()
             .border_color(color_of(theme::BORDER))
             // Clicks inside the menu do not reach the window's click-away.
@@ -235,7 +235,7 @@ impl TerminalView {
                     .text_xs()
                     .rounded(theme::CHIP_RADIUS)
                     .cursor_pointer()
-                    .bg(color_of(if current {
+                    .bg(theme::fill(if current {
                         theme::ACTIVE
                     } else {
                         theme::CHROME
