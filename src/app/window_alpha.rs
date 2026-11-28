@@ -58,25 +58,23 @@ mod macos {
 
 #[cfg(target_os = "windows")]
 mod windows {
-    use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW,
-        WS_EX_LAYERED,
+        GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_LAYERED,
     };
 
-    /// Sets the layered style, then the alpha of the whole window.
+    /// Whole-window fade is not used on Windows: GPUI's DirectComposition swap
+    /// chain does not follow `WS_EX_LAYERED` alpha (the call succeeds but the
+    /// window stays opaque), so this clears the layered style and returns
+    /// `false` to let the caller fade the translucent surfaces instead.
     pub(super) fn set_alpha(hwnd: isize, alpha: f32) -> bool {
         let hwnd = HWND(hwnd as *mut _);
         // SAFETY: the handle comes from the live GPUI window on this thread.
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            if alpha >= 1. {
-                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as isize));
-                return true;
-            }
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
-            SetLayeredWindowAttributes(hwnd, COLORREF(0), (alpha * 255.) as u8, LWA_ALPHA).is_ok()
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as isize));
         }
+        alpha >= 1.
     }
 }
 
