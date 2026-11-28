@@ -280,6 +280,14 @@ impl KeyBinds {
     }
 
     /// Applies one `bind=<name>:<chord>` line from the settings file. Unlike
+    /// Sets the chord of one entry, by index. Loading assigns directly, like
+    /// `set_named`, because a saved file is already conflict-free.
+    pub(crate) fn set_chord(&mut self, index: usize, chord: Chord) {
+        if let Some(entry) = self.entries.get_mut(index) {
+            entry.chord = chord;
+        }
+    }
+
     /// interactive rebinding this assigns directly: a saved file is already
     /// conflict-free, and swapping during load would undo later lines.
     pub(crate) fn set_named(&mut self, name: &str, chord: Chord) -> bool {

@@ -25,6 +25,26 @@ pub(crate) const WINDOW_SIZE: Size<Pixels> = size(px(696.), px(608.));
 /// but the window stays resizable.
 pub(crate) const MIN_WINDOW_SIZE: Size<Pixels> = size(px(320.), px(200.));
 
+/// Options shared by every ftty window.
+pub(crate) fn window_options(bounds: WindowBounds) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(bounds),
+        titlebar: Some(TitlebarOptions {
+            title: Some("ftty".into()),
+            appears_transparent: true,
+            traffic_light_position: if cfg!(target_os = "macos") {
+                Some(point(px(12.), px(8.)))
+            } else {
+                None
+            },
+        }),
+        window_decorations: Some(WindowDecorations::Client),
+        window_background: WindowBackgroundAppearance::Transparent,
+        window_min_size: Some(MIN_WINDOW_SIZE),
+        ..Default::default()
+    }
+}
+
 fn main() {
     app::startup::restrict_vulkan_drivers();
     app::startup::limit_allocator_arenas();
@@ -40,26 +60,11 @@ fn main() {
             })
             .detach();
 
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    WINDOW_SIZE,
-                    cx,
-                ))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("ftty".into()),
-                    appears_transparent: true,
-                    traffic_light_position: if cfg!(target_os = "macos") {
-                        Some(point(px(12.), px(8.)))
-                    } else {
-                        None
-                    },
-                }),
-                window_decorations: Some(WindowDecorations::Client),
-                window_background: WindowBackgroundAppearance::Transparent,
-                window_min_size: Some(MIN_WINDOW_SIZE),
-                ..Default::default()
-            };
+            let options = window_options(WindowBounds::Windowed(Bounds::centered(
+                None,
+                WINDOW_SIZE,
+                cx,
+            )));
             cx.open_window(options, |window, cx| {
                 cx.new(|cx| TerminalView::new(window, cx))
             })

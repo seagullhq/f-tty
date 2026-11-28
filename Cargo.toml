@@ -14,6 +14,8 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "f38d614b
     "runtime_shaders",
 ] }
 portable-pty = "0.9"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 vte = "0.13"
 
 raw-window-handle = "0.6"

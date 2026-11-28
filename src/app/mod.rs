@@ -39,7 +39,8 @@ const PUMP_BUDGET: usize = 512 * 1024;
 /// A finished command pops a notification only if it ran at least this long.
 const NOTIFY_AFTER: Duration = Duration::from_secs(5);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum TabPosition {
     Top,
     Bottom,
@@ -57,12 +58,6 @@ impl TabPosition {
             Self::Left => "Left",
             Self::Right => "Right",
         }
-    }
-
-    pub(crate) fn parse(value: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|position| position.label() == value)
     }
 }
 
@@ -282,6 +277,8 @@ pub(crate) struct TerminalView {
     pub(crate) blur: bool,
     /// Opacity slider drag in progress, and where its track was painted.
     pub(crate) opacity_drag: bool,
+    /// What this view last synced with the settings file.
+    pub(crate) synced: settings::Synced,
     pub(crate) opacity_track: Rc<Cell<Bounds<Pixels>>>,
     /// Pointer x and strip width when a drag of the edge started.
     pub(crate) strip_drag: Option<(Pixels, Pixels)>,
@@ -364,7 +361,8 @@ impl TerminalView {
         window.focus(&focus, cx);
         window.set_window_title("ftty");
 
-        let saved = settings::load();
+        let mut synced = settings::Synced::default();
+        let saved = settings::load(&mut synced);
         let shells = shells::available();
         let shell = if saved.shell.is_empty() {
             None
@@ -426,6 +424,7 @@ impl TerminalView {
             opacity: saved.opacity,
             blur: saved.blur,
             opacity_drag: false,
+            synced,
             opacity_track: Default::default(),
             shells,
             shell,
@@ -477,8 +476,8 @@ impl TerminalView {
     }
 
     /// Writes the current choices to the user config file (best effort).
-    pub(crate) fn save_settings(&self) {
-        settings::save(&settings::SavedSettings {
+    pub(crate) fn save_settings(&mut self) {
+        let saved = settings::SavedSettings {
             tabs_position: self.tabs_position,
             shell: self.shell.program.clone(),
             font: self.font.to_string(),
@@ -488,7 +487,10 @@ impl TerminalView {
             opacity: self.opacity,
             blur: self.blur,
             keybinds: self.keybinds.clone(),
-        });
+        };
+        if let Err(err) = settings::save(&mut self.synced, &saved) {
+            eprintln!("ftty: settings not saved: {err}");
+        }
     }
 
     /// Opens or closes the font dropdown, moving focus into or out of it.

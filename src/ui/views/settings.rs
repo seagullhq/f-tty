@@ -224,11 +224,16 @@ impl TerminalView {
                     .child(format!("{} px", size.round() as i32)),
             )
             .child(step("settings-text-larger", "+", 1.));
-        view = view.child(setting_row(
-            "Text size",
-            "Size of the terminal text. Line height follows it.",
-            stepper,
-        ));
+        // Same section as the font above: no divider between them.
+        view = view.child(
+            setting_row(
+                "Text size",
+                "Size of the terminal text. Line height follows it.",
+                stepper,
+            )
+            .border_t_0()
+            .pt_0(),
+        );
 
         let mut positions = div().flex().flex_wrap().gap_1();
         for (i, position) in TabPosition::ALL.into_iter().enumerate() {
